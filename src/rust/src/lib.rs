@@ -27,6 +27,8 @@ fn panic(_info: &::core::panic::PanicInfo<'_>) -> ! {
     unsafe { ucminfrust_c_panic() }
 }
 
+/// # Safety
+/// Pure arithmetic helper exported over the C ABI; safe for any `n`.
 #[no_mangle]
 pub unsafe extern "C" fn ucminfrust_work_len(n: usize) -> usize {
     let nn = match n.checked_mul(n + 1) {
@@ -36,6 +38,8 @@ pub unsafe extern "C" fn ucminfrust_work_len(n: usize) -> usize {
     7usize.saturating_mul(n).saturating_add(2usize.saturating_mul(nn))
 }
 
+/// # Safety
+/// `st` must point to valid writable `UcminfRevState` and `work` to `work_len` `f64` elements.
 #[no_mangle]
 pub unsafe extern "C" fn ucminfrust_rev_init_c(
     st: *mut UcminfRevState,
@@ -65,6 +69,8 @@ pub unsafe extern "C" fn ucminfrust_rev_init_c(
     )
 }
 
+/// # Safety
+/// `st` must point to valid initialized `UcminfRevState` and `work` to `work_len` `f64` elements.
 #[no_mangle]
 pub unsafe extern "C" fn ucminfrust_rev_step_c(
     st: *mut UcminfRevState,
@@ -79,6 +85,9 @@ pub unsafe extern "C" fn ucminfrust_rev_step_c(
     rev_step(state, slice_w)
 }
 
+/// # Safety
+/// `work` must have `work_len` elements and `out_*` pointers must be non-null writable scalars.
+#[allow(clippy::too_many_arguments)]
 #[no_mangle]
 pub unsafe extern "C" fn ucminfrust_xptr_run_c(
     n: usize,
@@ -139,6 +148,8 @@ pub unsafe extern "C" fn ucminfrust_xptr_run_c(
     }
 }
 
+/// # Safety
+/// `x` must point to `n` readable `f64` values; `f` and `g` must point to writable storage.
 #[no_mangle]
 pub unsafe extern "C" fn ucminfrust_eval_rosenbrock_nd(
     n: i32,
@@ -164,6 +175,8 @@ pub struct EcoDemoCtx {
     pub l2_reg: f64,
 }
 
+/// # Safety
+/// `x`, `f`, `g`, and `ctx` (`*const EcoDemoCtx`) must be valid non-null aligned pointers.
 #[no_mangle]
 pub unsafe extern "C" fn ucminfrust_eval_ecodemo_sdm(
     n: i32,
@@ -193,8 +206,8 @@ mod tests {
         for n in [2usize, 20usize] {
             let wlen = unsafe { ucminfrust_work_len(n) };
             let mut work = vec![0.0_f64; wlen];
-            for i in 0..n {
-                work[i] = if i % 2 == 0 { -1.2 } else { 1.0 };
+            for (i, slot) in work.iter_mut().enumerate().take(n) {
+                *slot = if i % 2 == 0 { -1.2 } else { 1.0 };
             }
             let ctrl = Control {
                 grtol: 1e-8,

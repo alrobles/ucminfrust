@@ -29,4 +29,10 @@ res_al <- ucminf(c(0, 0, 0), f_alias)
 stopifnot(max(abs(res_al$par - 2)) < 1e-6)
 stopifnot(!identical(saved_inputs[[1L]], saved_inputs[[length(saved_inputs)]]))
 
+# FFI bounds guards (Sprint E1)
+err_empty <- tryCatch(ucminf(numeric(0), fR), error = function(e) conditionMessage(e))
+stopifnot(grepl("between 1 and 32768", err_empty))
+err_big <- tryCatch(ucminf(numeric(32769L), fR), error = function(e) conditionMessage(e))
+stopifnot(grepl("between 1 and 32768", err_big))
+
 cat("ucminfrust tests OK\n")

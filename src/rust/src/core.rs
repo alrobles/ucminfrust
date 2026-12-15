@@ -196,9 +196,9 @@ where
         nmh = dnrm2(n, x_prev);
 
         if a < 1.0 {
-            dx = 0.35 * dx;
+            dx *= 0.35;
         } else if redu && sl[1] < 0.7 * sl[0] {
-            dx = 3.0 * dx;
+            dx *= 3.0;
         }
 
         dscal(n, -1.0, x_prev);

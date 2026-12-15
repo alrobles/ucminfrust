@@ -4,6 +4,7 @@
 #include <R_ext/Visibility.h>
 #include <math.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -150,10 +151,25 @@ static void extract_ctrl_common(SEXP control, int n, int nn, double *grtol, doub
     }
 }
 
+static size_t checked_ucminf_workspace(int n, int *out_nn) {
+    if (n <= 0 || n > 32768) {
+        Rf_error("par length must be between 1 and 32768 (got %d)", n);
+    }
+    int nn = n * (n + 1) / 2;
+    size_t work_len = ucminfrust_work_len((size_t)n);
+    size_t min_req = 7 * (size_t)n + (size_t)nn;
+    if (work_len < min_req) {
+        Rf_error("invalid ucminfrust workspace length (%zu < %zu)", work_len, min_req);
+    }
+    *out_nn = nn;
+    return work_len;
+}
+
 SEXP C_ucminfrust_fn(SEXP par_sexp, SEXP fn_sexp, SEXP gr_sexp,
                      SEXP has_gr_sexp, SEXP control_sexp, SEXP rho_sexp) {
     int n = Rf_length(par_sexp);
-    if (n <= 0) Rf_error("par must have length >= 1");
+    int nn = 0;
+    size_t work_len = checked_ucminf_workspace(n, &nn);
 
     SEXP par_dbl = PROTECT(Rf_coerceVector(par_sexp, REALSXP));
     int has_gr = Rf_asLogical(has_gr_sexp);
@@ -164,8 +180,6 @@ SEXP C_ucminfrust_fn(SEXP par_sexp, SEXP fn_sexp, SEXP gr_sexp,
     double gradstep_rel = REAL(gs_dbl)[0];
     double gradstep_abs = REAL(gs_dbl)[1];
 
-    int nn = n * (n + 1) / 2;
-    size_t work_len = ucminfrust_work_len((size_t)n);
     double *work = (double *)R_alloc(work_len, sizeof(double));
     memset(work, 0, work_len * sizeof(double));
     memcpy(work, REAL(par_dbl), (size_t)n * sizeof(double));
@@ -261,11 +275,10 @@ SEXP C_ucminfrust_fn(SEXP par_sexp, SEXP fn_sexp, SEXP gr_sexp,
 
 SEXP C_ucminfrust_fdf(SEXP par_sexp, SEXP fdfun_sexp, SEXP control_sexp, SEXP rho_sexp) {
     int n = Rf_length(par_sexp);
-    if (n <= 0) Rf_error("par must have length >= 1");
+    int nn = 0;
+    size_t work_len = checked_ucminf_workspace(n, &nn);
 
     SEXP par_dbl = PROTECT(Rf_coerceVector(par_sexp, REALSXP));
-    int nn = n * (n + 1) / 2;
-    size_t work_len = ucminfrust_work_len((size_t)n);
     double *work = (double *)R_alloc(work_len, sizeof(double));
     memset(work, 0, work_len * sizeof(double));
     memcpy(work, REAL(par_dbl), (size_t)n * sizeof(double));
@@ -357,6 +370,10 @@ SEXP C_make_ecodemo_sdm_xptr(SEXP env_sexp, SEXP y_sexp, SEXP l2_sexp) {
     if (dim == R_NilValue || Rf_length(dim) != 2) Rf_error("X must be a numeric matrix");
     int n_sites = INTEGER(dim)[0];
     int p = INTEGER(dim)[1];
+    if (n_sites <= 0 || p <= 0) Rf_error("X must have positive dimensions");
+    if ((size_t)n_sites > SIZE_MAX / ((size_t)p * sizeof(double))) {
+        Rf_error("X dimensions overflow allocation size");
+    }
     if (Rf_length(y_sexp) != n_sites) Rf_error("length(y) must match nrow(X)");
 
     SEXP env_dbl = PROTECT(Rf_coerceVector(env_sexp, REALSXP));
@@ -401,11 +418,10 @@ SEXP C_ucminfrust_xptr(SEXP par_sexp, SEXP xptr_sexp, SEXP control_sexp) {
     if (!w || !w->cb) Rf_error("null ucminfrust externalptr");
 
     int n = Rf_length(par_sexp);
-    if (n <= 0) Rf_error("par must have length >= 1");
+    int nn = 0;
+    size_t work_len = checked_ucminf_workspace(n, &nn);
 
     SEXP par_dbl = PROTECT(Rf_coerceVector(par_sexp, REALSXP));
-    int nn = n * (n + 1) / 2;
-    size_t work_len = ucminfrust_work_len((size_t)n);
     double *work = (double *)R_alloc(work_len, sizeof(double));
     memset(work, 0, work_len * sizeof(double));
     memcpy(work, REAL(par_dbl), (size_t)n * sizeof(double));

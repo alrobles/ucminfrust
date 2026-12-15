@@ -63,6 +63,7 @@ pub struct UcminfRevState {
     pub ls_ok: i32,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn rev_init(
     st: &mut UcminfRevState,
     n: usize,

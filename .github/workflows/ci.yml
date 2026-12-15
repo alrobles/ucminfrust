@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-3os:
+    name: Rust no_std (${{ matrix.os }})
+    if: ${{ !github.event.repository.private || vars.ENABLE_PRIVATE_HOSTED_CI == 'true' }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Clippy (--all-targets -D warnings)
+        run: cargo clippy --manifest-path src/rust/Cargo.toml --all-targets -- -D warnings
+
+      - name: Test Rust core
+        run: cargo test --manifest-path src/rust/Cargo.toml
+
+      - name: Build no_std_static
+        run: cargo build --manifest-path src/rust/Cargo.toml --release --features no_std_static
+
+  r-cmd-check:
+    name: R CMD check (ubuntu-latest)
+    if: ${{ !github.event.repository.private || vars.ENABLE_PRIVATE_HOSTED_CI == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - name: Build and R CMD check --no-manual
+        run: |
+          R CMD build --no-build-vignettes .
+          _R_CHECK_FORCE_SUGGESTS_=false R CMD check --no-manual ucminfrust_*.tar.gz

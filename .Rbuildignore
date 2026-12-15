@@ -5,3 +5,4 @@
 ^\.gitignore$
 ^inst/benchmarks/.*\.csv$
 ^inst/benchmarks/.*\.json$
+^\.github$

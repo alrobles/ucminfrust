@@ -1,0 +1,18 @@
+RUST_MANIFEST = rust/Cargo.toml
+RUST_TARGET_DIR = rust/target-build
+RUST_TARGET ?= x86_64-pc-windows-gnu
+RUST_LIB = libucminfrust_static.a
+
+PKG_LIBS = $(RUST_LIB) -lm
+
+all: $(SHLIB)
+
+$(SHLIB): $(RUST_LIB)
+
+$(RUST_LIB): rust/src/lib.rs rust/src/blas.rs rust/src/sline.rs rust/src/core.rs rust/src/rev_comm.rs rust/src/objectives.rs
+	RUSTFLAGS="-C panic=abort" cargo build --release --offline --target $(RUST_TARGET) --features no_std_static --manifest-path=$(RUST_MANIFEST) --target-dir=$(RUST_TARGET_DIR)
+	cp $(RUST_TARGET_DIR)/$(RUST_TARGET)/release/libucminfrust.a $(RUST_LIB)
+	rm -rf $(RUST_TARGET_DIR)
+
+clean:
+	rm -rf $(RUST_LIB) $(RUST_TARGET_DIR) *.o *.dll

@@ -4,6 +4,7 @@ use crate::blas::{c_fabs, daxpy, ddot};
 
 const QUADRATIC_INTERP_THRESHOLD: f64 = 1e-15;
 
+#[allow(clippy::too_many_arguments)]
 pub fn sline<F>(
     n: usize,
     x: &[f64],

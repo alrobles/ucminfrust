@@ -83,8 +83,8 @@ pub fn daxpy(n: usize, alpha: f64, x: &[f64], y: &mut [f64]) {
 pub fn idamax(n: usize, x: &[f64]) -> usize {
     let mut idx = 0usize;
     let mut maxv = c_fabs(x[0]);
-    for i in 1..n {
-        let v = c_fabs(x[i]);
+    for (i, &xi) in x.iter().enumerate().take(n).skip(1) {
+        let v = c_fabs(xi);
         if v > maxv {
             maxv = v;
             idx = i;
