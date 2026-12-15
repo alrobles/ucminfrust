@@ -1,0 +1,9 @@
+src/*.o
+src/*.so
+src/*.a
+src/rust/target/
+src/rust/target-build/
+src/rust/Cargo.lock
+*.tar.gz
+*.Rcheck/
+.xr/
