@@ -56,6 +56,7 @@ typedef struct {
     ucminf_xptr_cb cb;
     void *ctx;
     void (*free_ctx)(void *);
+    int kind;
 } UcminfXptrWrap;
 
 typedef struct {
@@ -75,6 +76,15 @@ extern void ucminfrust_xptr_run_c(
     size_t n, double *work, size_t work_len,
     double grtol, double xtol, double stepmax, int maxeval, int has_invh,
     ucminf_xptr_cb cb, void *ctx,
+    double *out_f, int *out_neval, double *out_maxgrad, double *out_laststep, int *out_status);
+extern void ucminfrust_run_rosenbrock_c(
+    size_t n, double *work, size_t work_len,
+    double grtol, double xtol, double stepmax, int maxeval, int has_invh,
+    double *out_f, int *out_neval, double *out_maxgrad, double *out_laststep, int *out_status);
+extern void ucminfrust_run_ecodemo_rowmajor_c(
+    size_t n, double *work, size_t work_len,
+    double grtol, double xtol, double stepmax, int maxeval, int has_invh,
+    const EcoDemoCtxC *ctx,
     double *out_f, int *out_neval, double *out_maxgrad, double *out_laststep, int *out_status);
 extern void ucminfrust_eval_rosenbrock_nd(int n, const double *x, double *f, double *g, void *ctx);
 extern void ucminfrust_eval_ecodemo_sdm(int n, const double *x, double *f, double *g, void *ctx);
@@ -359,6 +369,7 @@ SEXP C_make_rosenbrock_nd_xptr(SEXP n_sexp) {
     w->cb = ucminfrust_eval_rosenbrock_nd;
     w->ctx = NULL;
     w->free_ctx = NULL;
+    w->kind = 1;
     SEXP ptr = PROTECT(R_MakeExternalPtr(w, xptr_tag(), R_NilValue));
     R_RegisterCFinalizerEx(ptr, finalize_xptr_wrap, TRUE);
     UNPROTECT(1);
@@ -397,12 +408,19 @@ SEXP C_make_ecodemo_sdm_xptr(SEXP env_sexp, SEXP y_sexp, SEXP l2_sexp) {
         free(w);
         Rf_error("out of memory");
     }
-    memcpy(c->env_ptr, REAL(env_dbl), (size_t)n_sites * (size_t)p * sizeof(double));
+    const double *src = REAL(env_dbl);
+    for (int i = 0; i < n_sites; ++i) {
+        for (int j = 0; j < p; ++j) {
+            c->env_ptr[(size_t)i * (size_t)p + (size_t)j] =
+                src[(size_t)j * (size_t)n_sites + (size_t)i];
+        }
+    }
     memcpy(c->y_ptr, REAL(y_dbl), (size_t)n_sites * sizeof(double));
 
     w->cb = ucminfrust_eval_ecodemo_sdm;
     w->ctx = c;
     w->free_ctx = free_ecodemo_ctx;
+    w->kind = 2;
 
     SEXP ptr = PROTECT(R_MakeExternalPtr(w, xptr_tag(), R_NilValue));
     R_RegisterCFinalizerEx(ptr, finalize_xptr_wrap, TRUE);
@@ -433,10 +451,21 @@ SEXP C_ucminfrust_xptr(SEXP par_sexp, SEXP xptr_sexp, SEXP control_sexp) {
 
     double fval = 0.0, maxgrad = 0.0, laststep = 0.0;
     int neval = 0, status = 0;
-    ucminfrust_xptr_run_c((size_t)n, work, work_len,
-                          grtol, xtol, stepmax, maxeval, has_invh,
-                          w->cb, w->ctx,
-                          &fval, &neval, &maxgrad, &laststep, &status);
+    if (w->kind == 1) {
+        ucminfrust_run_rosenbrock_c((size_t)n, work, work_len,
+                                    grtol, xtol, stepmax, maxeval, has_invh,
+                                    &fval, &neval, &maxgrad, &laststep, &status);
+    } else if (w->kind == 2) {
+        ucminfrust_run_ecodemo_rowmajor_c((size_t)n, work, work_len,
+                                          grtol, xtol, stepmax, maxeval, has_invh,
+                                          (const EcoDemoCtxC *)w->ctx,
+                                          &fval, &neval, &maxgrad, &laststep, &status);
+    } else {
+        ucminfrust_xptr_run_c((size_t)n, work, work_len,
+                              grtol, xtol, stepmax, maxeval, has_invh,
+                              w->cb, w->ctx,
+                              &fval, &neval, &maxgrad, &laststep, &status);
+    }
 
     SEXP out = pack_result_sexp(n, nn, work, fval, status, neval,
                                 maxgrad, laststep, stepmax);

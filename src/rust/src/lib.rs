@@ -4,6 +4,7 @@
 
 pub mod blas;
 pub mod core;
+pub mod math_no_std;
 pub mod objectives;
 pub mod rev_comm;
 pub mod sline;
@@ -12,7 +13,7 @@ use ::core::ffi::c_void;
 use ::core::slice;
 
 use crate::core::{Control, ucminf_optimize};
-use crate::objectives::{ecodemo_sdm_nll_fg, rosenbrock_nd_fg};
+use crate::objectives::{ecodemo_sdm_nll_fg, ecodemo_sdm_nll_fg_row_major, rosenbrock_nd_fg};
 use crate::rev_comm::{UcminfRevState, rev_init, rev_step};
 
 pub type XptrObjectiveFn =
@@ -85,11 +86,8 @@ pub unsafe extern "C" fn ucminfrust_rev_step_c(
     rev_step(state, slice_w)
 }
 
-/// # Safety
-/// `work` must have `work_len` elements and `out_*` pointers must be non-null writable scalars.
 #[allow(clippy::too_many_arguments)]
-#[no_mangle]
-pub unsafe extern "C" fn ucminfrust_xptr_run_c(
+unsafe fn run_direct_with_obj<F: FnMut(&[f64], &mut [f64]) -> f64>(
     n: usize,
     work: *mut f64,
     work_len: usize,
@@ -98,8 +96,7 @@ pub unsafe extern "C" fn ucminfrust_xptr_run_c(
     stepmax: f64,
     maxeval: i32,
     has_invh: i32,
-    cb: XptrObjectiveFn,
-    ctx: *mut c_void,
+    mut obj: F,
     out_f: *mut f64,
     out_neval: *mut i32,
     out_maxgrad: *mut f64,
@@ -125,26 +122,147 @@ pub unsafe extern "C" fn ucminfrust_xptr_run_c(
         maxeval,
         has_invh: has_invh != 0,
     };
-    let mut closure = |xv: &[f64], gv: &mut [f64]| -> f64 {
-        let mut fval = 0.0_f64;
-        unsafe {
-            cb(
-                n as i32,
-                xv.as_ptr(),
-                &mut fval as *mut f64,
-                gv.as_mut_ptr(),
-                ctx,
-            );
-        }
-        fval
-    };
-    let summary = ucminf_optimize(n, slice_w, &ctrl, &mut closure);
+    let summary = ucminf_optimize(n, slice_w, &ctrl, &mut obj);
     unsafe {
         *out_f = summary.f;
         *out_neval = summary.n_eval;
         *out_maxgrad = summary.max_gradient;
         *out_laststep = summary.last_step;
         *out_status = summary.status;
+    }
+}
+
+/// # Safety
+/// `work` must have `work_len` elements and `out_*` pointers must be non-null writable scalars.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn ucminfrust_xptr_run_c(
+    n: usize,
+    work: *mut f64,
+    work_len: usize,
+    grtol: f64,
+    xtol: f64,
+    stepmax: f64,
+    maxeval: i32,
+    has_invh: i32,
+    cb: XptrObjectiveFn,
+    ctx: *mut c_void,
+    out_f: *mut f64,
+    out_neval: *mut i32,
+    out_maxgrad: *mut f64,
+    out_laststep: *mut f64,
+    out_status: *mut i32,
+) {
+    unsafe {
+        run_direct_with_obj(
+            n,
+            work,
+            work_len,
+            grtol,
+            xtol,
+            stepmax,
+            maxeval,
+            has_invh,
+            |xv, gv| {
+                let mut fval = 0.0_f64;
+                cb(
+                    n as i32,
+                    xv.as_ptr(),
+                    &mut fval as *mut f64,
+                    gv.as_mut_ptr(),
+                    ctx,
+                );
+                fval
+            },
+            out_f,
+            out_neval,
+            out_maxgrad,
+            out_laststep,
+            out_status,
+        );
+    }
+}
+
+/// # Safety
+/// `work` must have `work_len` elements and `out_*` pointers must be non-null writable scalars.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn ucminfrust_run_rosenbrock_c(
+    n: usize,
+    work: *mut f64,
+    work_len: usize,
+    grtol: f64,
+    xtol: f64,
+    stepmax: f64,
+    maxeval: i32,
+    has_invh: i32,
+    out_f: *mut f64,
+    out_neval: *mut i32,
+    out_maxgrad: *mut f64,
+    out_laststep: *mut f64,
+    out_status: *mut i32,
+) {
+    unsafe {
+        run_direct_with_obj(
+            n,
+            work,
+            work_len,
+            grtol,
+            xtol,
+            stepmax,
+            maxeval,
+            has_invh,
+            rosenbrock_nd_fg,
+            out_f,
+            out_neval,
+            out_maxgrad,
+            out_laststep,
+            out_status,
+        );
+    }
+}
+
+/// # Safety
+/// `work` must have `work_len` elements, `ctx` must point to a valid row-major `EcoDemoCtx`,
+/// and `out_*` pointers must be non-null writable scalars.
+#[allow(clippy::too_many_arguments)]
+#[no_mangle]
+pub unsafe extern "C" fn ucminfrust_run_ecodemo_rowmajor_c(
+    n: usize,
+    work: *mut f64,
+    work_len: usize,
+    grtol: f64,
+    xtol: f64,
+    stepmax: f64,
+    maxeval: i32,
+    has_invh: i32,
+    ctx: *const EcoDemoCtx,
+    out_f: *mut f64,
+    out_neval: *mut i32,
+    out_maxgrad: *mut f64,
+    out_laststep: *mut f64,
+    out_status: *mut i32,
+) {
+    let c = unsafe { &*ctx };
+    let env_s = unsafe { slice::from_raw_parts(c.env_ptr, c.n_sites * c.p) };
+    let y_s = unsafe { slice::from_raw_parts(c.y_ptr, c.n_sites) };
+    unsafe {
+        run_direct_with_obj(
+            n,
+            work,
+            work_len,
+            grtol,
+            xtol,
+            stepmax,
+            maxeval,
+            has_invh,
+            |xv, gv| ecodemo_sdm_nll_fg_row_major(xv, gv, env_s, c.n_sites, c.p, y_s, c.l2_reg),
+            out_f,
+            out_neval,
+            out_maxgrad,
+            out_laststep,
+            out_status,
+        );
     }
 }
 
@@ -253,6 +371,39 @@ mod tests {
                 (g[j] - fd).abs() < 1e-7,
                 "grad mismatch at {j}: analytic={} fd={fd}",
                 g[j]
+            );
+        }
+    }
+
+    #[test]
+    fn ecodemo_row_major_matches_col_major_to_1e13() {
+        let n_sites = 120usize;
+        let p = 6usize;
+        let d = 1 + 2 * p + p * (p - 1) / 2;
+        let env_col: Vec<f64> = (0..(n_sites * p))
+            .map(|i| ((i as f64) * 0.37).sin())
+            .collect();
+        let mut env_row = vec![0.0_f64; n_sites * p];
+        for i in 0..n_sites {
+            for j in 0..p {
+                env_row[i * p + j] = env_col[j * n_sites + i];
+            }
+        }
+        let y: Vec<f64> = (0..n_sites)
+            .map(|i| if i % 3 == 0 { 1.0 } else { 0.0 })
+            .collect();
+        let x: Vec<f64> = (0..d).map(|i| 0.05 * ((i as f64) - 10.0)).collect();
+        let mut g_col = vec![0.0_f64; d];
+        let mut g_row = vec![0.0_f64; d];
+        let f_col = ecodemo_sdm_nll_fg(&x, &mut g_col, &env_col, n_sites, p, &y, 1e-3);
+        let f_row = ecodemo_sdm_nll_fg_row_major(&x, &mut g_row, &env_row, n_sites, p, &y, 1e-3);
+        assert!((f_col - f_row).abs() < 1e-13, "f_col={f_col} f_row={f_row}");
+        for j in 0..d {
+            assert!(
+                (g_col[j] - g_row[j]).abs() < 1e-13,
+                "g[{j}]: col={} row={}",
+                g_col[j],
+                g_row[j]
             );
         }
     }

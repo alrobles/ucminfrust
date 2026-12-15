@@ -8,7 +8,7 @@ all: $(SHLIB)
 
 $(SHLIB): $(RUST_LIB)
 
-$(RUST_LIB): rust/src/lib.rs rust/src/blas.rs rust/src/sline.rs rust/src/core.rs rust/src/rev_comm.rs rust/src/objectives.rs
+$(RUST_LIB): rust/src/lib.rs rust/src/blas.rs rust/src/math_no_std.rs rust/src/sline.rs rust/src/core.rs rust/src/rev_comm.rs rust/src/objectives.rs
 	RUSTFLAGS="-C panic=abort" cargo build --release --offline --features no_std_static --manifest-path=$(RUST_MANIFEST) --target-dir=$(RUST_TARGET_DIR)
 	cp $(RUST_TARGET_DIR)/release/libucminfrust.a $(RUST_LIB)
 	rm -rf $(RUST_TARGET_DIR)

@@ -20,34 +20,14 @@ pub fn c_fabs(x: f64) -> f64 {
     if x < 0.0 { -x } else { x }
 }
 
-#[inline]
+#[inline(always)]
 pub fn c_exp(x: f64) -> f64 {
-    #[cfg(not(feature = "no_std_static"))]
-    {
-        x.exp()
-    }
-    #[cfg(feature = "no_std_static")]
-    {
-        extern "C" {
-            fn exp(x: f64) -> f64;
-        }
-        unsafe { exp(x) }
-    }
+    crate::math_no_std::ieee_exp(x)
 }
 
-#[inline]
+#[inline(always)]
 pub fn c_log1p(x: f64) -> f64 {
-    #[cfg(not(feature = "no_std_static"))]
-    {
-        x.ln_1p()
-    }
-    #[cfg(feature = "no_std_static")]
-    {
-        extern "C" {
-            fn log1p(x: f64) -> f64;
-        }
-        unsafe { log1p(x) }
-    }
+    crate::math_no_std::ieee_log1p(x)
 }
 
 #[inline]
