@@ -57,6 +57,7 @@ typedef struct {
     void *ctx;
     void (*free_ctx)(void *);
     int kind;
+    size_t expected_n;
 } UcminfXptrWrap;
 
 typedef struct {
@@ -88,10 +89,6 @@ extern void ucminfrust_run_ecodemo_rowmajor_c(
     double *out_f, int *out_neval, double *out_maxgrad, double *out_laststep, int *out_status);
 extern void ucminfrust_eval_rosenbrock_nd(int n, const double *x, double *f, double *g, void *ctx);
 extern void ucminfrust_eval_ecodemo_sdm(int n, const double *x, double *f, double *g, void *ctx);
-
-void ucminfrust_c_panic(void) {
-    Rf_error("ucminfrust: internal numerical invariant violation");
-}
 
 void rust_eh_personality(void) {}
 
@@ -167,7 +164,7 @@ static size_t checked_ucminf_workspace(int n, int *out_nn) {
     }
     int nn = n * (n + 1) / 2;
     size_t work_len = ucminfrust_work_len((size_t)n);
-    size_t min_req = 7 * (size_t)n + (size_t)nn;
+    size_t min_req = 7 * (size_t)n + 2 * (size_t)nn;
     if (work_len < min_req) {
         Rf_error("invalid ucminfrust workspace length (%zu < %zu)", work_len, min_req);
     }
@@ -370,6 +367,7 @@ SEXP C_make_rosenbrock_nd_xptr(SEXP n_sexp) {
     w->ctx = NULL;
     w->free_ctx = NULL;
     w->kind = 1;
+    w->expected_n = (size_t)n;
     SEXP ptr = PROTECT(R_MakeExternalPtr(w, xptr_tag(), R_NilValue));
     R_RegisterCFinalizerEx(ptr, finalize_xptr_wrap, TRUE);
     UNPROTECT(1);
@@ -421,6 +419,7 @@ SEXP C_make_ecodemo_sdm_xptr(SEXP env_sexp, SEXP y_sexp, SEXP l2_sexp) {
     w->ctx = c;
     w->free_ctx = free_ecodemo_ctx;
     w->kind = 2;
+    w->expected_n = 1 + 2 * (size_t)p + ((size_t)p * ((size_t)p - 1)) / 2;
 
     SEXP ptr = PROTECT(R_MakeExternalPtr(w, xptr_tag(), R_NilValue));
     R_RegisterCFinalizerEx(ptr, finalize_xptr_wrap, TRUE);
@@ -436,6 +435,9 @@ SEXP C_ucminfrust_xptr(SEXP par_sexp, SEXP xptr_sexp, SEXP control_sexp) {
     if (!w || !w->cb) Rf_error("null ucminfrust externalptr");
 
     int n = Rf_length(par_sexp);
+    if (w->expected_n > 0 && (size_t)n != w->expected_n) {
+        Rf_error("par length (%d) does not match externalptr dimension (%zu)", n, w->expected_n);
+    }
     int nn = 0;
     size_t work_len = checked_ucminf_workspace(n, &nn);
 

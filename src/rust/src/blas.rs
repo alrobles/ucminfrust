@@ -17,7 +17,11 @@ pub fn c_sqrt(x: f64) -> f64 {
 
 #[inline]
 pub fn c_fabs(x: f64) -> f64 {
-    if x < 0.0 { -x } else { x }
+    if x < 0.0 {
+        -x
+    } else {
+        x
+    }
 }
 
 #[inline(always)]
@@ -107,7 +111,7 @@ pub fn dspr2_lower(n: usize, alpha: f64, x: &[f64], y: &[f64], ap: &mut [f64]) {
 pub fn spchol(n: usize, a: &mut [f64]) -> i32 {
     let mut kk = 0usize;
     for k in 0..n {
-        if a[kk] <= 0.0 {
+        if !a[kk].is_finite() || a[kk] <= 0.0 {
             return (k + 1) as i32;
         }
         a[kk] = c_sqrt(a[kk]);

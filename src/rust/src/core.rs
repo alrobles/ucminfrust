@@ -21,14 +21,7 @@ pub struct OptSummary {
     pub status: i32,
 }
 
-/// Required length (in `f64` elements) for `work` passed to `ucminf_optimize`.
-#[inline]
-pub fn required_work_len(n: usize) -> Option<usize> {
-    let nn = n.checked_mul(n.checked_add(1)?)? / 2;
-    n.checked_mul(6)?.checked_add(nn)
-}
-
-/// Run UCMINF using pre-allocated `work` (`len >= required_work_len(n)`).
+/// Required length (in `f64` elements) for `work` passed to `ucminf_optimize` (`7*n + 2*nn`).
 ///
 /// Layout of `work`:
 /// - `x`      : `[0 .. n]` (initialized with `x0`, overwritten with solution)
@@ -37,18 +30,26 @@ pub fn required_work_len(n: usize) -> Option<usize> {
 /// - `g_curr` : `[3n .. 4n]`
 /// - `h`      : `[4n .. 5n]`
 /// - `wx`     : `[5n .. 6n]`
-/// - `wg`     : `[6n .. 7n]` -- wait: we allocate `7*n + nn`!
-pub fn required_work_len_v2(n: usize) -> Option<usize> {
+/// - `wg`     : `[6n .. 7n]`
+/// - `d_mat`  : `[7n .. 7n + nn]`
+/// - `d_tmp`  : `[7n + nn .. 7n + 2*nn]` (scratch for `has_invh` Cholesky validation)
+#[inline]
+pub fn required_work_len(n: usize) -> Option<usize> {
+    if n == 0 {
+        return None;
+    }
     let nn = n.checked_mul(n.checked_add(1)?)? / 2;
-    n.checked_mul(7)?.checked_add(nn)
+    let n7 = n.checked_mul(7)?;
+    let nn2 = nn.checked_mul(2)?;
+    n7.checked_add(nn2)
 }
 
-pub fn ucminf_optimize<F>(
-    n: usize,
-    work: &mut [f64],
-    ctrl: &Control,
-    fdf: &mut F,
-) -> OptSummary
+#[inline]
+pub fn required_work_len_v2(n: usize) -> Option<usize> {
+    required_work_len(n)
+}
+
+pub fn ucminf_optimize<F>(n: usize, work: &mut [f64], ctrl: &Control, fdf: &mut F) -> OptSummary
 where
     F: FnMut(&[f64], &mut [f64]) -> f64,
 {
@@ -61,7 +62,7 @@ where
             status: -2,
         };
     }
-    if ctrl.stepmax <= 0.0 {
+    if ctrl.stepmax.is_nan() || ctrl.stepmax <= 0.0 {
         return OptSummary {
             f: 0.0,
             n_eval: 0,
@@ -70,7 +71,7 @@ where
             status: -4,
         };
     }
-    if ctrl.grtol <= 0.0 || ctrl.xtol <= 0.0 {
+    if ctrl.grtol.is_nan() || ctrl.grtol <= 0.0 || ctrl.xtol.is_nan() || ctrl.xtol <= 0.0 {
         return OptSummary {
             f: 0.0,
             n_eval: 0,
@@ -89,8 +90,7 @@ where
         };
     }
 
-    let nn = n * (n + 1) / 2;
-    let Some(needed) = required_work_len_v2(n) else {
+    let Some(needed) = required_work_len(n) else {
         return OptSummary {
             f: 0.0,
             n_eval: 0,
@@ -99,6 +99,7 @@ where
             status: -8,
         };
     };
+    let nn = n * (n + 1) / 2;
     if work.len() < needed {
         return OptSummary {
             f: 0.0,
@@ -115,17 +116,21 @@ where
     let (g_curr, rest) = rest.split_at_mut(n);
     let (h, rest) = rest.split_at_mut(n);
     let (wx, rest) = rest.split_at_mut(n);
-    let (wg, d_mat) = rest.split_at_mut(n);
-    let d_mat = &mut d_mat[..nn];
+    let (wg, rest) = rest.split_at_mut(n);
+    let (d_mat, d_tmp) = rest.split_at_mut(nn);
+    let d_tmp = &mut d_tmp[..nn];
 
     let mut usedel: bool;
     if ctrl.has_invh {
-        // Use x_prev/g_prev/h/wx/wg or a slice? Wait: we check Cholesky on d_mat using a temp?
-        // Actually caller can pass d_tmp or we check if we have extra nn in work;
-        // even simpler: add `nn` more to required_work_len_v2 or check in place if we copy!
-        // Let's check: we haven't used `x_prev` etc., wait `nn` can exceed `6*n`.
-        // So `total_work_len` = 7*n + 2*nn when `has_invh` or always reserve `7*n + 2*nn`?
-        // Wait: `work` is R_alloc'd once; reserving `7*n + 2*nn` costs virtually nothing and avoids alloc!
+        if !check_invh_pd(n, d_mat, d_tmp) {
+            return OptSummary {
+                f: 0.0,
+                n_eval: 0,
+                max_gradient: 0.0,
+                last_step: 0.0,
+                status: -7,
+            };
+        }
         usedel = false;
     } else {
         d_mat.fill(0.0);
@@ -178,7 +183,9 @@ where
         let mut a = 0.0_f64;
         let mut fxn = 0.0_f64;
         let mut sl = [0.0_f64; 2];
-        let meval = sline(n, x, fx, g_curr, h, &mut a, &mut fxn, &mut sl, 5, wx, wg, fdf);
+        let meval = sline(
+            n, x, fx, g_curr, h, &mut a, &mut fxn, &mut sl, 5, wx, wg, fdf,
+        );
         neval += meval;
 
         if a == 0.0 {
@@ -244,7 +251,19 @@ where
 
 /// Validate packed lower-triangular inverse Hessian using `d_tmp` scratch (`len >= nn`).
 pub fn check_invh_pd(n: usize, d_src: &[f64], d_tmp: &mut [f64]) -> bool {
-    let nn = n * (n + 1) / 2;
+    if n == 0 {
+        return false;
+    }
+    let Some(nn) = n
+        .checked_add(1)
+        .and_then(|np1| n.checked_mul(np1))
+        .map(|v| v / 2)
+    else {
+        return false;
+    };
+    if d_src.len() < nn || d_tmp.len() < nn {
+        return false;
+    }
     d_tmp[..nn].copy_from_slice(&d_src[..nn]);
     spchol(n, &mut d_tmp[..nn]) == 0
 }

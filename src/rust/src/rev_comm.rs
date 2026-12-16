@@ -79,12 +79,12 @@ pub fn rev_init(
         st.phase = PHASE_DONE;
         return REV_DONE;
     }
-    if stepmax <= 0.0 {
+    if stepmax.is_nan() || stepmax <= 0.0 {
         st.status = -4;
         st.phase = PHASE_DONE;
         return REV_DONE;
     }
-    if grtol <= 0.0 || xtol <= 0.0 {
+    if grtol.is_nan() || grtol <= 0.0 || xtol.is_nan() || xtol <= 0.0 {
         st.status = -5;
         st.phase = PHASE_DONE;
         return REV_DONE;
@@ -95,11 +95,17 @@ pub fn rev_init(
         return REV_DONE;
     }
 
-    let Some(nn) = n.checked_mul(n + 1).map(|v| v / 2) else {
+    let Some(req) = crate::core::required_work_len(n) else {
         st.status = -8;
         st.phase = PHASE_DONE;
         return REV_DONE;
     };
+    if work.len() < req {
+        st.status = -8;
+        st.phase = PHASE_DONE;
+        return REV_DONE;
+    }
+    let nn = n * (n + 1) / 2;
     st.n = n;
     st.nn = nn;
     st.grtol = grtol;
@@ -143,6 +149,16 @@ pub fn rev_init(
 
 pub fn rev_step(st: &mut UcminfRevState, work: &mut [f64]) -> i32 {
     let n = st.n;
+    let Some(min_work) = n.checked_mul(7).and_then(|v| v.checked_add(st.nn)) else {
+        st.status = -8;
+        st.phase = PHASE_DONE;
+        return REV_DONE;
+    };
+    if n == 0 || work.len() < min_work {
+        st.status = -8;
+        st.phase = PHASE_DONE;
+        return REV_DONE;
+    }
     match st.phase {
         PHASE_INIT_EVAL => {
             st.fx = st.eval_f;

@@ -35,4 +35,40 @@ stopifnot(grepl("between 1 and 32768", err_empty))
 err_big <- tryCatch(ucminf(numeric(32769L), fR), error = function(e) conditionMessage(e))
 stopifnot(grepl("between 1 and 32768", err_big))
 
+# invhessian.lt warm-start PD, non-PD, and NA/NaN checks (Sprint E6)
+pd_lt <- c(0.5, 0.0, 0.25)
+res_pd_fn <- ucminf(c(-1.2, 1.0), fR, gR, control = list(invhessian.lt = pd_lt))
+res_pd_xp <- ucminf_xptr(c(-1.2, 1.0), make_rosenbrock_nd_xptr(2L),
+                         control = list(invhessian.lt = pd_lt))
+stopifnot(res_pd_fn$convergence %in% c(1L, 2L),
+          res_pd_xp$convergence == res_pd_fn$convergence,
+          identical(res_pd_fn$info[["neval"]], res_pd_xp$info[["neval"]]),
+          max(abs(res_pd_fn$par - res_pd_xp$par)) < 1e-12)
+
+res_nonpd_fn <- ucminf(c(-1.2, 1.0), fR, gR,
+                       control = list(invhessian.lt = c(1.0, 2.0, 1.0)))
+stopifnot(res_nonpd_fn$convergence == -7L)
+res_nonpd_xp <- ucminf_xptr(c(-1.2, 1.0), make_rosenbrock_nd_xptr(2L),
+                            control = list(invhessian.lt = c(1.0, 2.0, 1.0)))
+stopifnot(res_nonpd_xp$convergence == -7L)
+
+res_na_fn <- ucminf(c(-1.2, 1.0), fR, gR,
+                    control = list(invhessian.lt = c(NA_real_, 0.0, 1.0)))
+stopifnot(res_na_fn$convergence == -7L)
+res_nan_xp <- ucminf_xptr(c(-1.2, 1.0), make_rosenbrock_nd_xptr(2L),
+                           control = list(invhessian.lt = c(NaN, 0.0, 1.0)))
+stopifnot(res_nan_xp$convergence == -7L)
+
+# XPtr dimension mismatch guards (Sprint E6)
+err_rosen <- tryCatch(ucminf_xptr(rep(0, 3), make_rosenbrock_nd_xptr(4L)),
+                      error = function(e) conditionMessage(e))
+stopifnot(grepl("does not match externalptr dimension", err_rosen))
+
+X_eco <- matrix(c(0.1, -0.2, 0.3, 0.4, -0.5, 0.6), nrow = 3, ncol = 2)
+y_eco <- c(1, 0, 1)
+xp_eco <- make_ecodemo_sdm_xptr(X_eco, y_eco)
+err_eco <- tryCatch(ucminf_xptr(rep(0, 3), xp_eco),
+                    error = function(e) conditionMessage(e))
+stopifnot(grepl("does not match externalptr dimension", err_eco))
+
 cat("ucminfrust tests OK\n")
