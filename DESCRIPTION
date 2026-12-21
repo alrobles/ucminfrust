@@ -1,7 +1,7 @@
 Package: ucminfrust
 Type: Package
 Title: General-Purpose Unconstrained Non-Linear Optimization in Rust
-Version: 0.1.0
+Version: 0.2.0
 Authors@R: person("Angel L.", "Robles", email = "arobles@ku.edu", role = c("aut", "cre"))
 Description: Pure zero-dependency no_std Rust implementation of the UCMINF
     unconstrained nonlinear optimization algorithm with BFGS inverse-Hessian
