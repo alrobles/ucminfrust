@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include "../inst/include/ucminfrust_api.h"
 
 typedef struct {
     size_t n;
@@ -49,16 +50,6 @@ typedef struct {
     int nev;
     int ls_ok;
 } UcminfRevState;
-
-typedef void (*ucminf_xptr_cb)(int n, const double *x, double *f, double *g, void *ctx);
-
-typedef struct {
-    ucminf_xptr_cb cb;
-    void *ctx;
-    void (*free_ctx)(void *);
-    int kind;
-    size_t expected_n;
-} UcminfXptrWrap;
 
 typedef struct {
     double *env_ptr;
@@ -488,4 +479,6 @@ void attribute_visible R_init_ucminfrust(DllInfo *dll) {
     R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
     R_useDynamicSymbols(dll, FALSE);
     R_forceSymbols(dll, TRUE);
+    R_RegisterCCallable("ucminfrust", "ucminfrust_work_len", (DL_FUNC)&ucminfrust_work_len);
+    R_RegisterCCallable("ucminfrust", "ucminfrust_xptr_run_c", (DL_FUNC)&ucminfrust_xptr_run_c);
 }
